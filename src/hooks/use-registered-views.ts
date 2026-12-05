@@ -27,7 +27,7 @@ export interface RegisteredViewsState {
 export function useRegisteredViews(): RegisteredViewsState {
   const client = useWipClient()
   const { data: namespaces, isLoading: nsLoading } = useNamespaces()
-  const prefixes = (namespaces ?? []).filter(n => n.status !== 'deleted').map(n => n.prefix).sort()
+  const prefixes = (namespaces ?? []).filter(n => n.status !== 'locked').map(n => n.prefix).sort()
 
   const results = useQueries({
     queries: prefixes.map(ns => ({

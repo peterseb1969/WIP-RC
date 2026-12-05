@@ -62,7 +62,7 @@ wip-toolkit status --integrity   # adds the heavy referential-integrity scan
 
 | Target | Use it for |
 |---|---|
-| `compose` | production-style local install, podman-compose / docker-compose under the hood (the default) |
+| `compose` | production-style local install, podman-compose under the hood (the default) |
 | `dev` | hot-reload local development, with optional `--app-source NAME=PATH` to bind-mount one app from a checkout |
 | `k8s` | Kubernetes manifests via the same deployer spec |
 
@@ -346,9 +346,11 @@ the namespaces the key may act in; `grants` gives per-namespace
 declares `grants` decides who owns its grants:
 
 - **Declared** (`{}` included): the file owns them. The key reads each of
-  `namespaces` and holds the declared levels; the API refuses to change
-  them (`managed_by_deployer`), and a grant set through the API on a
-  namespace the file does not declare is removed at the next import.
+  `namespaces` and holds the declared levels; the API refuses every grant
+  change for the key, on any namespace (`managed_by_deployer`). A grant
+  made through the API before the key declared `grants` is replaced at the
+  next import, or removed when it is on a namespace the file does not
+  declare.
 - **Not declared**: the key is rendered without `grants`, and its grants
   stay under the API. The file grants it nothing, not even read on its
   `namespaces`: give it access with `create_grant` / `POST
@@ -357,10 +359,13 @@ declares `grants` decides who owns its grants:
 
 The keys the deployer derives (an app's key, the canary, the app edge's)
 always declare theirs. Because the Registry
-re-imports the file at every start, a spec-declared key keeps working, at
-full declared scope, after any Mongo rebuild (redeploy with a fresh volume,
-`nuke --remove-data`, or the wipe-and-restore remediation ritual). Console
-keys die in exactly those events unless a system backup restores them (§5.7). The
+re-imports the file at every start, a spec-declared key and the grants it
+declares come back after any Mongo rebuild (redeploy with a fresh volume,
+`nuke --remove-data`, or the wipe-and-restore remediation ritual). A key
+that declares no `grants` comes back without access: its grants were made
+through the API and go with the database, unless a system backup restores
+them. Console keys die in exactly those events unless a system backup
+restores them (§5.7). The
 declaration persists in the install's state: plain `redeploy`/`rebuild`
 keep it.
 
@@ -425,7 +430,7 @@ Other services discover key changes via the Registry's `/api/registry/api-keys/s
 
 API keys carry a `namespaces` field that scopes their access. The rule is:
 
-- **Privileged groups** — `wip-admins` and `wip-services` — are exempt from namespace scoping. A key in either group has access across all namespaces, and is never scoped: it carries no `namespaces` list, not even an empty one. The Registry refuses the combination on create and update (422), in the install's key file (the import refuses the file) and in a system restore (the key is skipped, `scoped_privileged_key`); `wip-deploy` refuses a privileged group on a spec key. A key stored with both before the rule is named in the Registry's startup log and under `scoped_privileged_keys` in its `/health`: drop the group (`PATCH groups`), or revoke it and create it again without the list. A key that needs a namespace scope has no privileged group and gets its access through grants.
+- **Privileged groups** — `wip-admins` and `wip-services` — are exempt from namespace scoping. A key in either group acts for the platform rather than for one namespace, and is never scoped: it carries no `namespaces` list, not even an empty one. The two groups do not reach the same places. `wip-admins` is admin on every namespace at every door, one locked for deletion excepted. `wip-services` is unrestricted at the Registry's own entry and synonym doors, read **and** write — resolving an entry or synonym by id or key and the Registry's search, and claiming or retiring a synonym (`POST /synonyms/add`, `/synonyms/remove`, `/synonyms/merge`, which ask write through the same flag) — on every namespace except one locked for deletion, which is closed to them as to everyone. The entry allocation and mutation routes (`/entries/register`, `/provision`, `/reserve`, `/activate`, `PUT` and `DELETE /entries`) are gated by "holds a privileged key" alone and ask no namespace permission; within that gate they split on the namespace's own status. Register, provision and reserve read that status and run only where the namespace is `active`, so an archived or locked one, or one that does not exist, is refused. Activate, `PUT /entries` and `DELETE /entries` read no status, so they reach the entries of a namespace locked for deletion as well — a hard delete asks that namespace only for its `deletion_mode`. These are the doors a service needs to resolve and maintain records belonging to other namespaces while it forwards no user identity of its own. Grants decide the per-namespace permission: the check each store asks the Registry, and the Registry's own grant doors, give a `wip-services` key no further than its grant rows, which an install gives the group none of on its own. A third set of doors is gated by group at the stores and never by a grant: reporting-sync's raw SQL (`POST /query`, `POST /export/csv`) runs a privileged key on the reader pool, which reads every namespace's tables, and reporting-sync's operator routes, `GET /health/integrity` on document-store and template-store, and namespace storage-object deletion name the group precisely because a service key holds no grants to gate them with. Storage-object deletion does ask the namespace by status: bytes are removed only while the Registry holds a deletion journal for it that is still running and the namespace is locked for deletion or already gone. So a service needs a grant for another namespace's documents, terminologies and templates, while the Registry's entry and synonym traffic and the stores' raw-SQL and operator doors run on the group. The Registry refuses a `namespaces` list on either group on create and update (422), in the install's key file (the import refuses the file) and in a system restore (the key is skipped, `scoped_privileged_key`); `wip-deploy` refuses a privileged group on a spec key. A key stored with both before the rule is named in the Registry's startup log and under `scoped_privileged_keys` in its `/health`: drop the group (`PATCH groups`), or revoke it and create it again without the list. A key that needs a namespace scope has no privileged group and gets its access through grants.
 - **Every other key** must declare `namespaces` explicitly. Non-privileged keys without a namespace scope receive 403 on every request.
 - **Single-namespace keys** get a convenience: omit the `namespace` query parameter and the server derives it from the key's scope. A key scoped to one namespace plus `wip` counts as single-namespace while its permission on `wip` is read (the Registry's answer, API grants included), which is what every app key the deployer derives holds; a key that may write or administer `wip` derives nothing. Multi-namespace keys must always pass `namespace` explicitly.
 
@@ -600,8 +605,9 @@ Playwright) a browser login. The suite's logins stay separate from real
 users', the user can be removed without touching anyone else, and the suite
 reads its password from the secret file. A write made with the user's own
 OIDC token records its email as `created_by`. A write an app proxies with
-its own API key records `apikey:<key-name>` instead, unless the proxy
-forwards the user's identity and the receiving service trusts proxy headers.
+its own API key records `apikey:<key-name>` instead: `@wip/proxy` sends the
+app's key and nothing that names a person, and its `forwardIdentity` option — which used
+to copy client-sent identity headers — was removed in 0.9.0.
 
 ---
 
@@ -847,8 +853,10 @@ in §5.5.
   reservations of those namespaces, the keys whose namespaces all lie in them,
   and the named attachments, and the file declares that scope. Attachments
   have no namespace, so name the ones to carry. A key in a stack-wide group
-  (`wip-admins`, `wip-services`) reaches every namespace, so it is never in a
-  scope, whatever its namespace list. The backup lists the keys the
+  (`wip-admins`, `wip-services`) is never in a scope, whatever its namespace
+  list: the group is platform standing, not a namespace grant, so a scoped
+  backup must not carry such a key and a scoped mirror must not remove one.
+  The backup lists the keys the
   scope touches but cannot carry (a namespace outside it, none, or a
   stack-wide group); the file
   still carries their grants inside the scope, and the restore warns about
@@ -883,13 +891,18 @@ in §5.5.
   default, `wip_auth_salt`. It is fixed for the stack's life. The file
   carries it:
   - onto a stack with the same salt, the restore proceeds as usual;
-  - onto a **fresh** stack, one holding no keys of its own (only keys its key
-    file manages), the restore adopts the file's salt and re-hashes the managed
-    keys. Services verify under it from their next key sync, within 30 s,
-    with no restart. This is the disaster-recovery path: a stack rebuilt from
-    nothing takes the old stack's keys back;
+  - onto a **fresh** stack: no keys of its own (only keys its key file
+    manages) and, when it holds managed keys, an install key file its last
+    Registry pass imported, so each managed key has a plaintext to re-hash
+    from. The restore adopts the
+    file's salt and re-hashes the managed keys. Services verify under it
+    from their next key sync, within 30 s, with no restart. This is the
+    disaster-recovery path: a stack rebuilt from nothing takes the old
+    stack's keys back;
   - onto a stack with keys of its own, it is refused (409), because adopting
-    the salt would invalidate them.
+    the salt would invalidate them. So is a stack holding only managed keys
+    whose key file was not imported (refused, failed, missing, or no path
+    configured): no managed key has a plaintext to re-hash from.
 
   The salt is not secret from whoever holds the file. Its value is that
   stacks do not share one constant. `WIP_AUTH_API_KEY_HASH_SALT` now only
@@ -937,28 +950,9 @@ in §5.5.
   restored in either order, and re-running the system restore is safe. A
   disaster recovery done with a *fresh* restore (new ids, a copy) leaves the
   grants orphaned: activate them on the copy if they should apply there.
-- **Version 1 archives: key scopes come back as read grants.** Backups write
-  `version: 2`. A `version: 1` archive was mostly made while a runtime key's
-  `namespaces` list gave read by itself, so it holds no grant where a key
-  relied on that. The restore writes a `read` grant for each such key and
-  listed namespace, lists those written under `scope_read_grants` and warns.
-  Only a key the restore leaves as the archive's gets one: a key of this
-  install that shares the name (a config key, one wip-deploy manages) is
-  skipped (`scope_key_not_restored`). Where the archive records the
-  namespace's id (a reservation's or an effective grant's), the grant is
-  restored like any archived grant, orphaned where the name here belongs to
-  another namespace. Where it records none, the name places it: effective
-  where a namespace of the name is here; orphaned under the reservation's id
-  where only a reservation is, so it becomes read when that namespace is
-  created; skipped (`scope_namespace_absent`) where nothing of the name is,
-  or only an install's reservation (which holds no id yet). For those, run
-  the system restore again after the namespace's restore. **Not every
-  version 1 archive predates the change:** develop builds of 2026-11-08 to
-  2026-11-13 (in no release) already read only through grants and still
-  wrote version 1, so restoring their archives also gives back any read
-  revoked in that window. Review the list in the dry run. A `version: 2`
-  archive gets no such grants. A Registry from before version 2 refuses a
-  version 2 archive.
+- **Version 1 archives are refused.** Backups write `version: 2`: every
+  read a key has is a grant in the archive. A `version: 1` archive is refused
+  (422). A Registry from before version 2 refuses a version 2 archive.
 - **Archives without namespace ids are refused**, system and namespace
   archives alike. A namespace archive whose manifest records no namespace
   config at all (the namespace had no Registry record when it was backed up)
@@ -1070,8 +1064,8 @@ The auth-gateway terminates OIDC, validates the JWT, and forwards the request to
 - **Manifest:** `routes[].auth_required: true` on every protected route.
 - **App env:** `WIP_API_KEY` (or `WIP_API_KEY_FILE`) for outbound API calls. No OIDC client config, no session secret, no cookie config.
 - **In WIP today:** react-console.
-- **When to pick:** you need per-user authorization but don't need to customize claims handling, session lifetime, profile pages, or the OIDC flow itself.
-- **What you give up:** no control over the auth flow. The gateway's verification logic is what it is.
+- **When to pick:** you want the platform to decide who may open the app, and to be handed the verified user and their groups, without customizing claims handling, session lifetime, profile pages, or the OIDC flow itself. Note what the shape does **not** buy you: the gateway gates the door, it does not authorize the user inside it. Your app calls WIP with its own key, which is `admin` on your namespaces (or, for an app declaring `privileged_key: true`, the install's master key, which is unrestricted), so any user you admit can do whatever that key may do until your own code says otherwise — decide your viewer/editor split in your route handlers, on `X-WIP-Groups`. See `wip-deployable-app-contract.md`, "You are the authorization layer for your own users".
+- **What you give up:** no control over the auth flow. The gateway's verification logic is what it is, and the groups it hands you are the ones the user had when they logged in (up to `SESSION_MAX_AGE`, 24 h by default), not a live read from Dex.
 
 #### Shape B — App-side OIDC (sharing Dex as IdP)
 
@@ -1091,7 +1085,7 @@ The app authenticates as a service, not a user. Requests carry `X-API-Key` (or u
 - **App env:** `WIP_API_KEY` or `WIP_API_KEY_FILE`. Nothing else auth-related.
 - **In WIP today:** WIP-KB's askBar NL-query endpoint (talks to the platform via a privileged API key, independent of the session-based user auth on its UI routes); admin scripts; batch importers.
 - **When to pick:** your app doesn't have a per-user model. Admin tools, batch processors, system services.
-- **What you give up:** audit trail attribution to a user. Every action looks like the service did it. If "who initiated this" matters later, you'll regret it.
+- **What you give up:** a user in the record. Every action looks like the service did it. Shape A does not change this: a request through an app reaches WIP under the app's key either way, so `created_by` reads `apikey:app-<name>` (`apikey:legacy` for an app on the install's privileged key); if "who initiated this" matters, store the user in a field of your own template.
 
 #### Decision matrix
 
@@ -1100,8 +1094,15 @@ The app authenticates as a service, not a user. Requests carry `X-API-Key` (or u
 | Does your app need user identity? | yes | yes | no |
 | Custom claims / session lifetime / login UX? | no | yes | n/a |
 | Integration with non-WIP IdPs (Google, Okta, etc.)? | no | yes | n/a |
-| Per-user authorization on routes? | yes | yes | no |
-| Will every request look like "the service did it"? | no | no | yes |
+| Can your own route handlers gate on the user's groups? | yes | yes | no |
+| Will every request look like "the service did it"? | yes | yes | yes |
+
+The last row is the same in every column, and that is the point: a request reaches WIP under your
+app's key whatever the shape, so `created_by` reads `apikey:app-<name>` — the master key's name,
+`apikey:legacy`, for an app on a privileged key — and not the person. And the groups row is a
+capability, not a permission the platform enforces — the gateway decides who may open the app, while
+what a user may do inside it is your route handlers' decision. See §6.2 Shape A, and
+`wip-deployable-app-contract.md`, "You are the authorization layer for your own users".
 
 #### Failure modes for picking wrong
 
@@ -1109,7 +1110,7 @@ The app authenticates as a service, not a user. Requests carry `X-API-Key` (or u
 |---|---|---|
 | Shape B when A would have worked | You wired up sessions, cookies, OIDC client, `trust proxy`, the §6.3 gotchas — all for what `X-WIP-User` would have given you for free | Medium: rip out scaffold, switch manifest to `auth_required: true`, replace session middleware with header reads |
 | Shape A when you actually need custom claims | You hit a wall when needing to extend the gateway's verification, or wanting non-standard session lifetimes | High: switch to B mid-life; everything Shape A skipped you now have to implement |
-| Shape C when you need user identity | Audit logs say "service did it"; can't attribute actions; security review later asks "who" and you can't answer | High: add a session/identity layer onto an app that wasn't designed for one |
+| Shape C when you need user identity | Your server never learns who is asking: no `X-WIP-User` to gate on, to store, or to answer with later. (The audit record naming "the service" is not this gap — it reads `apikey:app-<name>` under every shape; Shape C's gap is that your own code cannot tell either.) Security review asks "who" and you can't answer | High: add a session/identity layer onto an app that wasn't designed for one |
 
 #### Combining shapes for different endpoints
 
@@ -1396,7 +1397,11 @@ does not land in a terminal log or an agent's transcript; `--show-key` also
 prints the plaintext once. It then names the services the apply
 restarted, and probes the install's public URL: the Registry must
 accept the new key and refuse the old one, or the command fails (`--no-check`
-skips the probe). There is no grace window — once the apply completes, the
+skips the probe). When the probe cannot ask over TLS — no trust anchor, a
+certificate that does not verify against it, or no answer from the install at
+all with the last attempt failing its TLS handshake — the check is reported as
+not run and the command exits 0:
+the rotation is done, and the keys are never sent unverified. There is no grace window — once the apply completes, the
 old value gets 401.
 
 After rotating:
@@ -1596,7 +1601,7 @@ If using SSH stdio and the connection drops:
 | "unable to open database file" on Dex | §5.4 Container user mapping | `podman unshare chown 1001:1001 "$(podman volume inspect <install>_wip-dex-db --format '{{.Mountpoint}}')"` |
 | App returns 502 calling WIP from inside its container | §6.3 gotcha 2 | Use `http://wip-caddy:8080`, not `https://wip-caddy:8443` |
 | App's static assets return 404 with MIME-type errors | §6.3 gotcha 1 | Rebuild the image with Vite's default base `/` |
-| Non-privileged API key gets 403 on every call | §4.5 Namespace scoping | Add a `namespaces` field; or put the key in `wip-admins` / `wip-services` |
+| Non-privileged API key gets 403 on every call | §4.5 Namespace scoping | Add a `namespaces` field naming what the app needs — key creation writes a grant on each listed namespace, `read` unless the call grants more. `wip-admins` clears this by being admin everywhere; `wip-services` does not: at a store's per-namespace check such a key gets no further than its grant rows, and with none it still sees no namespace |
 | MongoDB won't start on a network filesystem | §5.3 Network storage | WiredTiger doesn't like some NFS configurations; prefer local storage for MongoDB |
 
 ---

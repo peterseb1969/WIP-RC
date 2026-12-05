@@ -25,7 +25,7 @@ vi.mock('@wip/react', () => ({
     data: [
       { prefix: 'ns-a', status: 'active' },
       { prefix: 'ns-b', status: 'active' },
-      { prefix: 'gone', status: 'deleted' },
+      { prefix: 'gone', status: 'locked' }, // being deleted
     ],
   }),
   useTemplates: () => ({

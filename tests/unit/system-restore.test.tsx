@@ -16,7 +16,7 @@ vi.mock('@wip/react', () => ({ useWipClient: () => ({ registry: { systemRestore,
 import SystemBackupTab from '@/components/backup/SystemBackupTab'
 
 const archive = {
-  format: 'wip-system-backup', version: 1, created_at: '2026-11-04T20:00:00.123Z',
+  format: 'wip-system-backup', version: 2, created_at: '2026-11-04T20:00:00.123Z',
   source: { oidc_issuer: 'https://localhost:8443/dex', salt_fingerprint: 'ab' },
   api_keys: [{ name: 'k1' }], grants: [], reservations: [], attachments: [],
 }
@@ -39,17 +39,16 @@ describe('parseArchive', () => {
     expect('archive' in r && r.archive.attachments).toEqual([])
   })
 
-  it('reads versions 1 and 2', () => {
-    for (const version of [1, 2]) {
-      const r = parseArchive(JSON.stringify({ ...archive, version }))
-      expect('archive' in r && r.archive.version).toBe(version)
-    }
+  it('reads version 2 and refuses version 1, which the Registry no longer restores', () => {
+    const r = parseArchive(JSON.stringify({ ...archive, version: 2 }))
+    expect('archive' in r && r.archive.version).toBe(2)
+    expect(parseArchive(JSON.stringify({ ...archive, version: 1 }))).toEqual({ error: expect.stringMatching(/version 1 system backup.*build that made it/) })
   })
 
   it('says why a file is not one', () => {
     expect(parseArchive('{nope')).toEqual({ error: expect.stringMatching(/not JSON/) })
     expect(parseArchive(JSON.stringify({ format: 'wip-backup' }))).toEqual({ error: expect.stringMatching(/Restore tab/) })
-    expect(parseArchive(JSON.stringify({ ...archive, version: 3 }))).toEqual({ error: expect.stringMatching(/version 3; this console reads versions 1 and 2/) })
+    expect(parseArchive(JSON.stringify({ ...archive, version: 3 }))).toEqual({ error: expect.stringMatching(/version 3; this console reads version 2/) })
     expect(parseArchive(JSON.stringify({ ...archive, grants: null }))).toEqual({ error: 'The archive has no grants list.' })
   })
 })

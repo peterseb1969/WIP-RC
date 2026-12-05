@@ -959,8 +959,8 @@ function ValidateTab() {
 // Namespace integrity result (validate jobs)
 // ---------------------------------------------------------------------------
 
-/** The summary's counts; checks_not_run is a map of skipped checks, shown on its own. */
-type SummaryCount = Exclude<keyof NamespaceIntegrityResult['summary'], 'checks_not_run'>
+/** The summary's counts. checks_not_run (a map) and checks_disabled (a list) are shown on their own. */
+type SummaryCount = Exclude<keyof NamespaceIntegrityResult['summary'], 'checks_not_run' | 'checks_disabled'>
 
 const SUMMARY_LABELS: Array<[SummaryCount, string]> = [
   ['total_documents', 'Documents'],
@@ -976,6 +976,7 @@ const SUMMARY_LABELS: Array<[SummaryCount, string]> = [
   ['identity_unverified', 'Identity not verifiable'],
   ['mandatory_fields_missing', 'Mandatory fields missing'],
   ['nested_templates_not_found', 'Nested templates not found'],
+  ['duplicate_document_ids', 'Document ids in several namespaces'],
 ]
 
 /**
@@ -1051,6 +1052,12 @@ function IntegrityResultCard({ result }: { result: NamespaceIntegrityResult }) {
           <span className="font-medium">Checks that did not run</span>, because a service could not answer, so the result is incomplete:{' '}
           {Object.entries(summary.checks_not_run).map(([check, n]) => `${check} (${n.toLocaleString()})`).join(', ')}
         </div>
+      )}
+
+      {(summary.checks_disabled ?? []).length > 0 && (
+        <p className="text-xs text-gray-500" data-testid="checks-disabled">
+          Switched off for this run: {summary.checks_disabled.join(', ')}. The result covers less than a full scan.
+        </p>
       )}
 
       {issues.length > 0 && (

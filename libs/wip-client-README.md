@@ -69,7 +69,9 @@ All delete operations default to setting `status: "inactive"` — records remain
 
 ### Retry Behavior
 
-GET requests retry automatically on 502/503/504 with exponential backoff (default: 2 retries). **POST/PUT/DELETE never retry** — mutations fail immediately on any error. This prevents double-creates.
+GET requests retry automatically on 502/503/504, a timeout or a network error, with exponential backoff (default: 2 retries). **POST/PUT/PATCH/DELETE never retry** — mutations fail immediately on any error. This prevents double-creates.
+
+**A call the server may run long is the exception: its timeout is final.** Five methods give their request a floor (`minTimeout`) — `reporting.runQuery`, `reporting.readViewRows`, `reporting.exportTableCsv`, `reporting.exportQueryCsv`, `reporting.getIntegrityCheck` — because their route is allowed to work past the client's default: a query up to 300 s, a CSV export up to 600 s, a full integrity scan up to 1800 s, and a limited scan up to the server's per-document budget, which past 150 000 documents exceeds 1800 s. For these, an attempt that ends without an answer — a timeout, or a connection that broke mid-call — is not re-issued. The server does not stop a scan or an export because the client stopped waiting, so retrying ran the same work up to three times — three exports for one slow table, about 90 minutes and three store scans for one integrity check. A 502/503/504 means nothing ran, so it still retries — on a GET, and of the five only `exportTableCsv` and `getIntegrityCheck` are GETs; `runQuery`, `readViewRows` and `exportQueryCsv` are POSTs, which never retry. A retried attempt gets a full timer of its own. There is no per-call `retry` in `@wip/client`: `retry` is set once, on the client, and the floor holds at any `maxRetries` — a floored call takes one attempt on a timeout or a dropped connection. The client setting still governs the gateway statuses: `retry: { maxRetries: 0 }` is what stops those two GETs from re-issuing after a 502/503/504, and it does so for every GET. A timeout means the server did not answer within its own limit — shorten the work (a smaller `document_limit` or `timeout_seconds`, a narrower export) rather than asking again.
 
 ---
 
@@ -137,6 +139,8 @@ const client = createWipClient({
   timeout: 30_000,
 
   // Optional: retry config for GET requests (default: 2 retries with exponential backoff)
+  // A long reporting call (see Retry Behavior) is not re-sent after a timeout or
+  // a dropped connection.
   retry: { maxRetries: 2, baseDelayMs: 500, maxDelayMs: 5_000 },
 
   // Optional: called on 401 — the credentials were refused (e.g., redirect to login).
@@ -269,19 +273,24 @@ await client.defStore.updateTerm('COUNTRY:United States', {
 ### Validation
 
 ```typescript
-// Validate a single value against a terminology
-const result = await client.defStore.validateValue({
-  terminology_value: 'COUNTRY',
-  value: 'US',
-})
+// Validate a single value against a terminology. `terminology_id` takes any
+// identifier — canonical id, value, 'ns:VALUE' or a Registry synonym — and the
+// options namespace is where a value or synonym resolves.
+const result = await client.defStore.validateValue(
+  { terminology_id: 'COUNTRY', value: 'US' },
+  { namespace: 'wip' },
+)
 
-// Bulk validate
-const results = await client.defStore.bulkValidate({
-  items: [
-    { terminology_value: 'COUNTRY', value: 'US' },
-    { terminology_value: 'GENDER', value: 'Male' },
-  ],
-})
+// Bulk validate — one namespace for the whole request
+const results = await client.defStore.bulkValidate(
+  {
+    items: [
+      { terminology_id: 'COUNTRY', value: 'US' },
+      { terminology_id: 'GENDER', value: 'Male' },
+    ],
+  },
+  { namespace: 'wip' },
+)
 ```
 
 ### Import/Export
@@ -771,7 +780,7 @@ await client.registry.mergeEntries({
   deprecated_id: 'E-002',
 })
 
-// Deactivate
+// Deactivate: the entry stops resolving. Needs a privileged key (wip-admins or wip-services).
 await client.registry.deactivateEntry('E-001')
 
 // Browse all entries
@@ -830,6 +839,16 @@ const refs = await client.reporting.getEntityReferences('document', 'my-document
 const usedBy = await client.reporting.getReferencedBy('terminology', 'COUNTRY', 50)
 // A term is its id or 'ns:TERMINOLOGY:value' — the 2-part 'COUNTRY:United States' is refused
 const termDocs = await client.reporting.getTermDocuments('my-app:COUNTRY:United States', 100)
+
+// Registered views (see docs/reporting-views.md)
+await client.reporting.registerView('my-app', { name: 'v_open_cases', sql: 'SELECT ...' })
+const views = await client.reporting.listViews('my-app')
+const page = await client.reporting.readViewRows('my-app', 'v_open_cases', {
+  filters: [{ column: 'status', op: 'eq', value: 'open' }],
+  limit: 100,
+})
+// page: { columns, rows, row_count, truncated }, the shape runQuery returns
+await client.reporting.deleteView('my-app', 'v_open_cases')
 ```
 
 ---
@@ -846,7 +865,7 @@ All errors extend `WipError`:
 | `WipValidationError` | 400, 422 | Invalid request data; `err.statusCode` is the status the server answered, 400 or 422 |
 | `WipConflictError` | 409 | Conflict (rare — most conflicts are per-item in BulkResponse) |
 | `WipAuthError` | 401, 403 | Bad/missing credentials or insufficient permissions |
-| `WipServerError` | 5xx | Server-side error |
+| `WipServerError` | 5xx, or a 2xx whose body is not JSON (`statusCode` is the response's) | Server-side error |
 | `WipNetworkError` | — | Network timeout or connection failure |
 | `WipBulkItemError` | — | Single-item convenience method when the item's `status === "error"` |
 

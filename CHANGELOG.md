@@ -1,5 +1,12 @@
 # RC-Console — Changelog
 
+## 2026-12-05 — Current client libraries; version 1 system backups refused
+
+- Changed: adopted @wip/client 0.108.109 and @wip/react 0.26.37 (scaffold refresh), with the scaffold's newer pre-commit secret scan.
+- Changed: the System tab refuses a version 1 system backup, which the Registry no longer restores (only development builds wrote one), and says to restore it on the build that made it and take a new backup there. The read-grants note for version 1 restores is gone.
+- Changed: namespace pickers (Registered Views, Identity Maintenance) leave out a namespace being deleted (`locked`). The retired `deleted` status no longer exists.
+- Added: a validation result shows "Document ids in several namespaces", and notes the checks the run switched off, since such a run covers less than a full scan.
+
 ## 2026-11-18 — Document import follows the import job
 
 - Changed: a CSV/XLSX document import now runs as a job on the platform: the request answers with the job, and the rows are written in the background. The import page follows the job to its end. While it runs, it shows the job's progress, the counts written so far and the job's ID; leaving the page doesn't stop the import.

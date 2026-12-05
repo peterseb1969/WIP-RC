@@ -267,7 +267,7 @@ const { data: same } = useTerm('United States', { terminology: 'COUNTRY' })
 | Hook | Returns | Stale Time | Enabled |
 |------|---------|-----------|---------|
 | `useTemplates(params?)` | `TemplateListResponse` | 5min | always |
-| `useTemplate(id)` | `Template` | 5min | when `id` is truthy |
+| `useTemplate(id, { namespace? })` | `Template` | 5min | when `id` is truthy |
 | `useTemplateByValue(value, { namespace? })` | `Template` | 5min | when `value` is truthy |
 
 ```tsx
@@ -281,7 +281,7 @@ const { data: template } = useTemplate('PATIENT_RECORD')
 const { data: template } = useTemplateByValue('PATIENT_RECORD', { namespace: 'clinic' })
 ```
 
-**A template value is unique only within a namespace.** Pass `namespace` whenever your key can see more than one namespace (an admin or multi-namespace key): without it the lookup returns whichever namespace's template comes first. A scoped lookup does not fall back to the `wip` namespace. With a single-namespace key, omit it; the server derives it. The namespace is part of the query key, so lookups in different namespaces never share a cache entry.
+**A template value is unique only within a namespace.** Pass `namespace` whenever your key can see more than one namespace (an admin or multi-namespace key): without it the lookup searches every namespace the key can read and returns the highest-numbered version among them; between namespaces whose highest versions are equal, which one you get is not defined. A scoped lookup does not fall back to the `wip` namespace. With a single-namespace key, omit it; the server derives it. The namespace is part of the query key, so lookups in different namespaces never share a cache entry.
 
 ### Documents
 
@@ -290,7 +290,7 @@ const { data: template } = useTemplateByValue('PATIENT_RECORD', { namespace: 'cl
 | `useDocuments(params?)` | `DocumentListResponse` | 30s | always |
 | `useDocument(id, { version?, namespace? })` | `Document` | 30s | when `id` is truthy |
 | `useQueryDocuments(query, { namespace? })` | `DocumentListResponse` | 30s | unless `query.template_id` is present and empty |
-| `useDocumentVersions(id)` | `DocumentVersionResponse` | 30s | when `id` is truthy |
+| `useDocumentVersions(id, { namespace? })` | `DocumentVersionResponse` | 30s | when `id` is truthy |
 | `useTableView(templateId, params?)` | `TableViewResponse` | 30s | when `templateId` is truthy |
 | `useDocumentRelationships(id, params?)` | `DocumentListResponse` | 30s | when `id` is truthy |
 | `useTraverseDocuments(id, params?)` | `DocumentTraverseResponse` | 30s | when `id` is truthy |
@@ -362,6 +362,8 @@ const { data: results } = useRegistrySearch({
 | `useBatchJobs()` | `BatchSyncJob[]` | 0 (live) | always |
 | `useBatchJob(jobId)` | `BatchSyncJob` | 0 (live) | when `jobId` is truthy |
 
+`useIntegrityCheck` and `useReportQuery` default to `retry: false`: the server keeps running a scan or a query after the client stopped waiting, so one call that did not answer is not re-issued three more times. Pass `retry` to ask for the query layer's retries anyway.
+
 ```tsx
 const { data: integrity } = useIntegrityCheck({ check_term_refs: true })
 // integrity.status: 'healthy' | 'warning' | 'error'
@@ -387,7 +389,7 @@ mutation too, documented under [Specialized Hooks](#usebulkimport).)
 | Hook | Input | Returns | Invalidates |
 |------|-------|---------|-------------|
 | `useCreateTerminology()` | `CreateTerminologyRequest` | `BulkResultItem` | `terminologies.all` + `registry.all` (active) |
-| `useUpdateTerminology()` | `{ id, data }` | `BulkResultItem` | `terminologies.all` |
+| `useUpdateTerminology()` | `{ id, data }` | `BulkResultItem` | `terminologies.all` + `registry.all` (active) |
 | `useDeleteTerminology()` | `string` | `BulkResultItem` | `terminologies.all` + `registry.all` (active) |
 | `useCreateTerm(terminologyId, namespace)` | `CreateTermRequest` | `BulkResultItem` | `terms.all` + `terminologies.detail` + `registry.all` (active) |
 | `useUpdateTerm()` | `{ termId, data }` | `BulkResultItem` | `terms.all` |
@@ -403,7 +405,7 @@ mutation too, documented under [Specialized Hooks](#usebulkimport).)
 | `useCreateTemplate()` | `CreateTemplateRequest` | `BulkResultItem` | `templates.all` + `registry.all` (active) |
 | `useUpdateTemplate()` | `{ id, data }` | `BulkResultItem` | `templates.all` |
 | `useDeleteTemplate()` | `{ id, updatedBy?, version?, force?, hardDelete? }` | `BulkResultItem` | `templates.all` + `registry.all` (active) |
-| `useActivateTemplate()` | `{ id, namespace, dry_run? }` | `ActivateTemplateResponse` | `templates.all` + `registry.all` (active) |
+| `useActivateTemplate()` | `{ id, namespace, dry_run? }` | `ActivateTemplateResponse` | `templates.all` + `registry.all` (active); nothing on a dry run |
 | `useReactivateTemplate()` | `{ id, version, namespace }` | `Template` | `templates.all` + `registry.all` (active) |
 | `useAddEdgeTypeEndpoints()` | `{ id, namespace, addSourceTemplates?, addTargetTemplates? }` | `Template` | `templates.all` |
 
@@ -439,7 +441,7 @@ mutation too, documented under [Specialized Hooks](#usebulkimport).)
 | `useAddSynonym()` | `AddSynonymRequest` | `SynonymResult` (`added` / `already_exists`; any refusal is a `WipBulkItemError`) | `registry.all` |
 | `useRemoveSynonym()` | `RemoveSynonymRequest` | `SynonymResult` (`removed`; any refusal is a `WipBulkItemError`) | `registry.all` |
 | `useMergeEntries()` | `MergeRequest` | `MergeResult` (`merged`; any refusal is a `WipBulkItemError`) | `registry.all` |
-| `useDeactivateEntry()` | `{ entryId, updatedBy? }` | `DeactivateEntryResult` (`deactivated` / `deleted`; the entry stops resolving) | `registry.all` |
+| `useDeactivateEntry()` | `{ entryId, updatedBy? }` | `DeactivateEntryResult` (`deactivated` / `deleted`; the entry stops resolving). Needs a privileged key (wip-admins or wip-services) | `registry.all` |
 
 **Reporting & Sync**
 
@@ -758,11 +760,17 @@ const { data } = useActivity(params, { refetchInterval: 10_000 }) // poll every 
 | `useCreateDocument` | `wipKeys.documents.all` + file lists and details + `wipKeys.registry.all` (active) |
 | `useCreateDocuments` | `wipKeys.documents.all` + file lists and details + `wipKeys.registry.all` (active) |
 | `useUploadFile` | `wipKeys.files.all` + `wipKeys.registry.all` (active) |
-| `useUpdateDocument`, `useUpdateDocuments`, `useDeleteDocument` | `wipKeys.documents.all` + file lists and details |
+| `useUpdateDocument`, `useUpdateDocuments` | `wipKeys.documents.all` + file lists and details |
+| `useDeleteDocument` | `wipKeys.documents.all` + file lists and details + `wipKeys.registry.all` (active) |
 
-A document write moves the reference count and status of the files it
-references, so file lists and details refetch (download URLs do not). A
-created entity gets a Registry entry, so Registry searches on screen refetch.
+This map shows the common cases; the tables under [Write Hooks](#write-hooks-mutations)
+list every hook. A document write moves the reference count and status of the
+files it references, so file lists and details refetch (download URLs do not).
+Registry searches on screen refetch after any hook that changes what the
+Registry holds: a create (a new entry), a terminology rename (a new synonym), a
+retirement (a delete, a deprecation, every template version deactivated
+releases the entity's synonyms), a reactivation (claims them again) and a hard
+delete (removes the entry). A dry run refetches nothing.
 
 ---
 

@@ -367,7 +367,7 @@ function ViewEditor({
               className="w-full border border-gray-200 rounded-md px-2 py-1.5 text-sm bg-white focus:outline-none focus:border-primary disabled:bg-gray-50 disabled:text-gray-500"
             >
               <option value="">Select namespace…</option>
-              {(namespaces ?? []).filter(n => n.status !== 'deleted').map(n => (
+              {(namespaces ?? []).filter(n => n.status !== 'locked').map(n => (
                 <option key={n.prefix} value={n.prefix}>{n.prefix}</option>
               ))}
             </select>

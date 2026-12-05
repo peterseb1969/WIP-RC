@@ -197,3 +197,41 @@ test assumed an app edge and failed on dev-test, which has none. It now
 reads RC's refusal and skips the rest of itself with that reason.
 
 Tests: full E2E on dev-test 92/93 before (this test the one failure), system-auth 3 passed and 1 skipped after; prod-test 93/93; wip.localhost system-auth 4/4
+
+## 33b1e9e — fix: the document import follows the import job; scaffold refresh to @wip/client 0.108.63
+**Time:** 2026-11-18 09:14
+**Author:** Peter S <189785956+peterseb1969@users.noreply.github.com>
+**Files:** 31 changed, +508/-138
+**Tests:** not recorded
+**Why:** A CSV/XLSX document import now runs as a job on the platform, with no
+synchronous mode: POST /api/document-store/import answers 202 with the
+job record, the rows are written in the background, and the row report
+is the job's result once its status is complete or failed.
+importDocuments returns that job. The import page awaited the call and
+rendered its return value as the report, so it showed empty counts and
+claimed to be done while rows were still being written.
+
+- The page polls the job (getBackupJob) until it is terminal. While it
+  runs, it shows the job's progress and the counts written so far, the
+  job's ID, and that leaving the page doesn't stop the import.
+- On completion it shows the report. The "showing the first N" notes
+  follow the platform's truncation flags (written rows capped at 100,
+  errors at 50), since the lists' lengths no longer say anything.
+- A failed job shows its error, the row it stopped at, over the partial
+  report, whose rows stand. A failed job with no report goes back to
+  the mapping step with the error.
+- A refusal before any row is written (422, 413, 409) throws from the
+  call and goes back to the mapping step as before.
+- If polling loses track of the job, the page names it and points to
+  Recent Jobs.
+
+The page's "left" flag is set on mount as well as cleared on unmount:
+React's development StrictMode mounts, unmounts and mounts again, and a
+flag only set on unmount stopped the poll after its first read.
+
+The refresh also brings a references API without 'file'. The Audit
+Explorer passed it for a document's file reference; that reference now
+opens the file's page, as file search results already did.
+
+Tests: tsc clean; unit 424/424 (6 new for the job polling); full E2E on wip.localhost 91 passed and 2 failed before the mount fix (both import specs, the page stuck on its first poll), the two import specs 6/6 after it
+Discovered: In React's development StrictMode, a ref set only in an effect's cleanup reads as set after the remount
