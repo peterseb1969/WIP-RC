@@ -264,3 +264,10 @@ ignores .mcp.json.refresh, and CLAUDE.md takes the updated claim rule
 and the new rule to rebase before testing and again before pushing.
 
 Tests: tsc clean; unit 424/424; full E2E 93/93 on wip.localhost against the new libraries
+
+## 6411af9 — docs: backlog the configurable NL Query model, with what the preset's retrofit guide means for RC
+**Time:** 2026-12-07 01:51
+**Author:** Peter S <189785956+peterseb1969@users.noreply.github.com>
+**Files:** 2 changed, +44/-0
+**Tests:** not recorded
+**Why:** Tests: not run (docs only)
