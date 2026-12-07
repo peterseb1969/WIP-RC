@@ -3,7 +3,7 @@
 ## Open Issues
 
 ### NL Query: answer through a configurable model, not only Anthropic
-**Status:** backlog (wanted eventually, per Peter, 2026-12-07)
+**Status:** backlog (wanted eventually, per Peter, 2026-12-07); filed in the KB as a case for RC the same day
 **Severity:** low
 **Description:** NL Query talks to Anthropic only: `server/nl/query.ts` builds the `@anthropic-ai/sdk` client and runs its own tool loop on `client.beta.messages.create` with `NL_QUERY_MODEL` and `NL_QUERY_EFFORT`. The key comes from `server/nl/anthropic-key.ts`: an admin's in-memory override (API Keys page, `AnthropicKeyCard`), else `ANTHROPIC_API_KEY`. The query preset now lets an app answer through Anthropic or any OpenAI-compatible endpoint with tool calls (a local model through oMLX, Ollama, vLLM or LM Studio), chosen in configuration and switchable at runtime after a one-call probe.
 **Context:** The KB's guide is PAPER-129, "Retro-fitting the configurable askBar model into an existing query app" (WIP `develop` at `60fe6f8a`). It is written for `--preset query` apps, which RC is not, so its file copies don't apply as they stand. What carries over:

@@ -5,40 +5,18 @@ import LoadingState from '@/components/common/LoadingState'
 import ErrorState from '@/components/common/ErrorState'
 import { cn } from '@/lib/cn'
 import { apiUrl } from '@/lib/wip'
-
-interface IntegrityResult {
-  status: string
-  checked_at: string
-  services_checked: string[]
-  summary: {
-    total_templates: number
-    total_documents: number
-    documents_checked: number
-    templates_with_issues: number
-    documents_with_issues: number
-    orphaned_terminology_refs: number
-    orphaned_template_refs: number
-    orphaned_term_refs: number
-    inactive_refs: number
-  }
-  issues: Array<{
-    type: string
-    severity: string
-    source: string
-    entity_id?: string
-    field_path?: string
-    message?: string
-    details?: Record<string, unknown>
-  }>
-}
+import { integrityVerdict } from '@/lib/integrity-verdict'
+import type { IntegrityCheckResult } from '@wip/client'
 
 /**
  * Referential-integrity check: runs reporting-sync's integrity health check
  * (`/health/integrity`) on demand: summary counts plus each issue found —
  * broken term references, missing templates, orphaned documents, inactive references.
+ * A run that did not reach or fully check a store says so, and its counts for
+ * that store show as not checked: only the platform's `healthy` reads as clean.
  */
 export default function IntegrityPage() {
-  const [result, setResult] = useState<IntegrityResult | null>(null)
+  const [result, setResult] = useState<IntegrityCheckResult | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -51,7 +29,7 @@ export default function IntegrityPage() {
         const text = await res.text().catch(() => '')
         throw new Error(`HTTP ${res.status}: ${text}`)
       }
-      const data = await res.json() as IntegrityResult
+      const data = await res.json() as IntegrityCheckResult
       setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Integrity check failed')
@@ -60,9 +38,7 @@ export default function IntegrityPage() {
     }
   }
 
-  const statusColor = (s: string) =>
-    s === 'healthy' || s === 'ok' ? 'healthy' as const :
-    s === 'warning' ? 'warning' as const : 'error' as const
+  const verdict = result ? integrityVerdict(result) : null
 
   return (
     <div className="space-y-4 max-w-5xl">
@@ -95,43 +71,66 @@ export default function IntegrityPage() {
       {isLoading && <LoadingState label="Running integrity checks..." />}
       {error && <ErrorState message={error} onRetry={handleRun} />}
 
-      {result && (
+      {result && verdict && (
         <div className="space-y-4">
           {/* Status banner */}
           <div className={cn(
-            'flex items-center gap-3 p-4 rounded-lg border',
-            statusColor(result.status) === 'healthy' ? 'bg-success/5 border-success/20' :
-            statusColor(result.status) === 'warning' ? 'bg-yellow-50 border-yellow-200' :
+            'flex items-start gap-3 p-4 rounded-lg border',
+            verdict.tone === 'healthy' ? 'bg-success/5 border-success/20' :
+            verdict.tone === 'warning' ? 'bg-yellow-50 border-yellow-200' :
             'bg-danger/5 border-danger/20'
           )}>
-            {statusColor(result.status) === 'healthy' ? (
-              <CheckCircle size={20} className="text-success" />
-            ) : statusColor(result.status) === 'warning' ? (
-              <AlertTriangle size={20} className="text-yellow-500" />
+            {verdict.tone === 'healthy' ? (
+              <CheckCircle size={20} className="text-success shrink-0" />
+            ) : verdict.tone === 'warning' ? (
+              <AlertTriangle size={20} className="text-yellow-500 shrink-0" />
             ) : (
-              <XCircle size={20} className="text-danger" />
+              <XCircle size={20} className="text-danger shrink-0" />
             )}
             <div>
-              <span className="text-sm font-medium text-gray-800 capitalize">{result.status}</span>
+              <span className="text-sm font-medium text-gray-800">{verdict.headline}</span>
               <p className="text-xs text-gray-500">
                 Checked at {new Date(result.checked_at).toLocaleString()}
-                {' · '}Services: {result.services_checked.join(', ')}
+                {result.services_checked.length > 0 && <>{' · '}Services: {result.services_checked.join(', ')}</>}
               </p>
+              {verdict.coverageNotes.length > 0 && (
+                <ul className="mt-1.5 space-y-0.5">
+                  {verdict.coverageNotes.map((note) => (
+                    <li key={note} className="text-xs text-gray-700">{note}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 
-          {/* Summary stats */}
+          {/* Summary stats: a store that did not answer shows "not checked", not zero */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              { label: 'Templates', value: result.summary.total_templates, sub: `${result.summary.templates_with_issues} with issues` },
-              { label: 'Documents checked', value: result.summary.documents_checked.toLocaleString(), sub: `${result.summary.documents_with_issues} with issues` },
-              { label: 'Orphaned term refs', value: result.summary.orphaned_term_refs },
-              { label: 'Orphaned terminology refs', value: result.summary.orphaned_terminology_refs },
+              {
+                label: 'Templates',
+                checked: verdict.templatesChecked,
+                value: result.summary.total_templates,
+                sub: `${result.summary.templates_with_issues} with issues`,
+              },
+              {
+                label: 'Documents checked',
+                checked: verdict.documentsChecked,
+                value: result.summary.documents_checked.toLocaleString(),
+                sub: result.summary.documents_checked < result.summary.total_documents
+                  ? `of ${result.summary.total_documents.toLocaleString()} · ${result.summary.documents_with_issues} with issues`
+                  : `${result.summary.documents_with_issues} with issues`,
+              },
+              { label: 'Orphaned term refs', checked: verdict.documentsChecked, value: result.summary.orphaned_term_refs },
+              { label: 'Orphaned terminology refs', checked: verdict.templatesChecked, value: result.summary.orphaned_terminology_refs },
             ].map((stat) => (
               <div key={stat.label} className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-                <div className="text-lg font-semibold text-gray-800">{stat.value}</div>
+                <div className={cn('text-lg font-semibold', stat.checked ? 'text-gray-800' : 'text-gray-300')}>
+                  {stat.checked ? stat.value : '—'}
+                </div>
                 <div className="text-xs text-gray-500">{stat.label}</div>
-                {stat.sub && <div className="text-[10px] text-gray-400 mt-0.5">{stat.sub}</div>}
+                {!stat.checked
+                  ? <div className="text-[10px] text-gray-400 mt-0.5">not checked</div>
+                  : stat.sub && <div className="text-[10px] text-gray-400 mt-0.5">{stat.sub}</div>}
               </div>
             ))}
           </div>
@@ -162,13 +161,8 @@ export default function IntegrityPage() {
                     {issue.field_path && (
                       <span className="text-xs text-gray-400 mt-0.5 block">Field: {issue.field_path}</span>
                     )}
-                    {issue.details && (
-                      <details className="mt-1">
-                        <summary className="text-[10px] text-gray-400 cursor-pointer hover:text-gray-600">Details</summary>
-                        <pre className="text-[10px] text-gray-500 mt-1 bg-gray-50 p-2 rounded overflow-x-auto">
-                          {JSON.stringify(issue.details, null, 2)}
-                        </pre>
-                      </details>
+                    {issue.reference && (
+                      <span className="text-xs text-gray-400 mt-0.5 block">Reference: <span className="font-mono">{issue.reference}</span></span>
                     )}
                   </div>
                 ))}
@@ -176,10 +170,13 @@ export default function IntegrityPage() {
             </div>
           )}
 
-          {result.issues.length === 0 && (
-            <p className="text-sm text-success flex items-center gap-1.5">
-              <CheckCircle size={14} />
-              No integrity issues found.
+          {verdict.noIssuesLine && (
+            <p className={cn(
+              'text-sm flex items-center gap-1.5',
+              verdict.noIssuesLine.tone === 'healthy' ? 'text-success' : 'text-gray-500'
+            )}>
+              {verdict.noIssuesLine.tone === 'healthy' ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}
+              {verdict.noIssuesLine.text}
             </p>
           )}
         </div>
