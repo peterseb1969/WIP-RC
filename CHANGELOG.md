@@ -7,6 +7,8 @@
 - Changed: a choice made on the API Keys page survives a restart when the deployment declares `LLM_SETTINGS_FILE` and the key files on a writable volume. Without them it lasts until the server restarts, as the Anthropic key override did. `ANTHROPIC_API_KEY_FILE` is read before `ANTHROPIC_API_KEY`.
 - Changed: the tool loop and the model settings come from WIP's query preset (`server/lib/`, copied unchanged). Anthropic keeps RC's own adapter, which keeps the thinking effort, room for thinking (16000 tokens), the refusal fallback and the notes for a refused, cut-off or overlong answer, and sends a tool turn's thinking blocks back unchanged.
 - Removed: `POST`/`DELETE /api/nl/anthropic-key`. The admin routes are `GET`/`POST /api/config/llm`.
+- Changed: when a model can't be reached, the error names the cause (for example `UNABLE_TO_VERIFY_LEAF_SIGNATURE`), not only "Connection error.". A certificate this server doesn't trust is named as such, with a pointer to `NODE_EXTRA_CA_CERTS`.
+- Added: `NODE_EXTRA_CA_CERTS` is documented for a model endpoint with a private certificate, such as an internal LLM gateway. A deployment supplies it from the install's `secrets/extra-ca`.
 
 ## 2026-12-07 — The Integrity page no longer calls a partial check clean
 

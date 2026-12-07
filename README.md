@@ -110,6 +110,7 @@ Server-side (`process.env`, loaded from `.env` by `dotenv`):
 | `LLM_BASE_URL` / `LLM_MODEL` | For openai-compatible | The endpoint and the model name it serves | `http://localhost:8092/v1` |
 | `LLM_API_KEY` / `LLM_API_KEY_FILE` | No | Key for the OpenAI-compatible endpoint (a local one usually needs none) | — |
 | `LLM_SETTINGS_FILE` | No | Writable file where the API Keys page keeps provider, endpoint and model across restarts | `/data/llm-settings.json` |
+| `NODE_EXTRA_CA_CERTS` | No | PEM file of extra CA certificates Node trusts, for a model endpoint with a private certificate (e.g. `https://macstudio.internal/omlx/v1`). Without it such an endpoint fails with a certificate error. Read at start. Deployed: the install's operator-supplied `secrets/extra-ca`, mounted as a file | `/etc/wip-files/extra-ca` |
 | `PORT` | No | Express port (default 3011) | `3011` |
 | `NODE_ENV` | No | `production` serves `dist/` with an SPA fallback and secure cookies | `production` |
 | `SESSION_SECRET` | No | Express session secret (OIDC mode) | random string |

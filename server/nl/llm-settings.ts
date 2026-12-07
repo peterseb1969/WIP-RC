@@ -22,12 +22,53 @@
 import { readFileSync, writeFileSync, chmodSync } from 'fs'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
-import { PROVIDERS, openAICompatibleProvider, probeProvider } from '../lib/llm.js'
+import { PROVIDERS, PROBE_TOOL, openAICompatibleProvider } from '../lib/llm.js'
 import type { Provider, ProviderName } from '../lib/llm.js'
 import { candidateSettings, keyFileVar, resolveLlm, settingsProblem } from '../lib/llm-config.js'
 import type { LlmSettings } from '../lib/llm-config.js'
 import { EFFORTS, rcAnthropicProvider } from './anthropic-provider.js'
 import type { Effort } from './anthropic-provider.js'
+
+/**
+ * An error from a model call, with what caused it. The SDKs report a failed
+ * connection as just "Connection error."; the reason (a certificate the
+ * process does not trust, a refused connection, a name that does not resolve)
+ * is in the error's cause chain, and it is what the admin needs to fix it.
+ */
+export function describeModelError(err: unknown): string {
+  const parts: string[] = []
+  let e: unknown = err
+  for (let depth = 0; e && depth < 5; depth++) {
+    const x = e as { message?: unknown; code?: unknown; cause?: unknown }
+    const text = typeof x.code === 'string' && x.code
+      ? (typeof x.message === 'string' && x.message ? (x.message.includes(x.code) ? x.message : `${x.code}: ${x.message}`) : x.code)
+      : typeof x.message === 'string' ? x.message : String(e)
+    if (text && !parts.some(p => p.includes(text))) parts.push(text)
+    e = x.cause
+  }
+  const out = parts.join(' ← ') || 'the model endpoint did not answer'
+  return /CERT|SIGNATURE|SELF_SIGNED|certificate/i.test(out)
+    ? `${out}. The endpoint's certificate is not trusted by this server: give it the CA (NODE_EXTRA_CA_CERTS).`
+    : out
+}
+
+/**
+ * The query preset's probe (one completion carrying one tool), reporting the
+ * cause of a failure rather than only the SDK's summary of it.
+ */
+export async function probe(provider: Provider): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await provider.complete({
+      system: 'Reply with the single word OK.',
+      messages: [{ role: 'user', content: 'ping' }],
+      tools: [PROBE_TOOL],
+      maxTokens: 16,
+    })
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: describeModelError(err) }
+  }
+}
 
 /** RC's default Anthropic model; NL_QUERY_MODEL overrides it. */
 export const DEFAULT_NL_MODEL = 'claude-sonnet-5-5'
@@ -135,8 +176,8 @@ export async function applyLlmChange(change: LlmChange): Promise<
   const problem = settingsProblem(candidate, key)
   if (problem) return { ok: false, error: problem }
 
-  const probe = await probeProvider(buildProvider(candidate, key))
-  if (!probe.ok) return { ok: false, error: `The model did not answer: ${probe.error}` }
+  const tried = await probe(buildProvider(candidate, key))
+  if (!tried.ok) return { ok: false, error: `The model did not answer: ${tried.error}` }
 
   runtimeLlm = candidate
   if (change.key) runtimeKeys[provider] = change.key

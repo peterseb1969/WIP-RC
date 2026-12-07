@@ -73,6 +73,28 @@ describe('NL Query model settings', () => {
     expect(() => statSync(process.env.LLM_SETTINGS_FILE!)).toThrow()
   })
 
+  it('names the cause when the endpoint cannot be reached, and points at the CA for a certificate', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test-1234'
+    const tls = Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' })
+    const fetchFailed = Object.assign(new TypeError('fetch failed'), { cause: tls })
+    openaiCreate.mockRejectedValue(Object.assign(new Error('Connection error.'), { cause: fetchFailed }))
+    const s = await load()
+    const r = await s.applyLlmChange({ provider: 'openai-compatible', baseUrl: 'https://llm.internal/v1', model: 'qwen' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toBe(
+      'The model did not answer: Connection error. ← fetch failed ← UNABLE_TO_VERIFY_LEAF_SIGNATURE: unable to verify the first certificate. '
+      + "The endpoint's certificate is not trusted by this server: give it the CA (NODE_EXTRA_CA_CERTS).",
+    )
+  })
+
+  it('describes an ordinary error by its message alone', async () => {
+    const s = await load()
+    expect(s.describeModelError(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:8092'), { code: 'ECONNREFUSED' })))
+      .toBe('connect ECONNREFUSED 10.0.0.1:8092')
+    expect(s.describeModelError(new Error('404 model not found'))).toBe('404 model not found')
+  })
+
   it('applies a probed change and keeps it in the declared files', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-ant-test-1234'
     process.env.LLM_SETTINGS_FILE = path.join(dir, 'llm-settings.json')

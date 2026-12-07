@@ -15,7 +15,7 @@ import { Router } from 'express'
 import { toolSpecs, executeTool, serializeToolResult } from './tools.js'
 import { runAgentLoop, MAX_TURNS_ANSWER } from '../lib/agent-loop.js'
 import type { Message } from '../lib/llm.js'
-import { currentProvider, getLlmStatus } from './llm-settings.js'
+import { currentProvider, describeModelError, getLlmStatus } from './llm-settings.js'
 import type { RcAnthropicProvider } from './anthropic-provider.js'
 
 const router = Router()
@@ -163,7 +163,7 @@ router.post('/query', async (req, res) => {
     res.json(result)
   } catch (err) {
     console.error('[nl-query] Error:', err)
-    const message = err instanceof Error ? err.message : 'Query failed'
+    const message = err instanceof Error ? describeModelError(err) : 'Query failed'
     // An adapter's 502 means the model endpoint failed, not this server.
     const status = (err as { status?: number })?.status === 502 ? 502 : 500
     res.status(status).json({ error: message })
