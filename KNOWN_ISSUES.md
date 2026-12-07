@@ -2,6 +2,21 @@
 
 ## Open Issues
 
+### NL Query: answer through a configurable model, not only Anthropic
+**Status:** backlog (wanted eventually, per Peter, 2026-12-07)
+**Severity:** low
+**Description:** NL Query talks to Anthropic only: `server/nl/query.ts` builds the `@anthropic-ai/sdk` client and runs its own tool loop on `client.beta.messages.create` with `NL_QUERY_MODEL` and `NL_QUERY_EFFORT`. The key comes from `server/nl/anthropic-key.ts`: an admin's in-memory override (API Keys page, `AnthropicKeyCard`), else `ANTHROPIC_API_KEY`. The query preset now lets an app answer through Anthropic or any OpenAI-compatible endpoint with tool calls (a local model through oMLX, Ollama, vLLM or LM Studio), chosen in configuration and switchable at runtime after a one-call probe.
+**Context:** The KB's guide is PAPER-129, "Retro-fitting the configurable askBar model into an existing query app" (WIP `develop` at `60fe6f8a`). It is written for `--preset query` apps, which RC is not, so its file copies don't apply as they stand. What carries over:
+- the three library modules from `<WIP>/scripts/scaffold-query/server/lib/`: `llm.ts` (the provider interface and both adapters), `llm-config.ts` (provider, endpoint, model and key resolution) and `agent-loop.ts`, with their tests;
+- RC's loop in `query.ts` becomes a `runAgentLoop` call, and its sessions hold neutral messages;
+- `anthropic-key.ts` and the `/api/nl/anthropic-key` routes become `/api/config/llm` behind `requireAdmin()`. The API Keys page's card becomes a provider, endpoint and model card;
+- `npm install openai`, and `LLM_*` variables plus a settings file on a persistent volume in `apps/react-console/wip-app.yaml`.
+
+RC-specific points to settle first:
+- `NL_QUERY_EFFORT` (adaptive thinking) is Anthropic-only;
+- RC's override is in memory, while the preset persists a settings file;
+- RC's tools in `server/nl/tools.ts` must map to the preset's `ToolSpec`.
+
 ### Parity: adopt `GET /api/reporting-sync/parity/status` when the platform ships it
 **Status:** backlog
 **Severity:** low

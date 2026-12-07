@@ -235,3 +235,32 @@ opens the file's page, as file search results already did.
 
 Tests: tsc clean; unit 424/424 (6 new for the job polling); full E2E on wip.localhost 91 passed and 2 failed before the mount fix (both import specs, the page stuck on its first poll), the two import specs 6/6 after it
 Discovered: In React's development StrictMode, a ref set only in an effect's cleanup reads as set after the remount
+
+## 5820dc9 — fix: RC follows @wip/client 0.108.109; version 1 system backups are refused; scaffold refresh
+**Time:** 2026-12-05 14:31
+**Author:** Peter S <189785956+peterseb1969@users.noreply.github.com>
+**Files:** 35 changed, +433/-183
+**Tests:** not recorded
+**Why:** The scaffold refresh brings @wip/client 0.108.109 and @wip/react 0.26.37,
+whose types follow three platform changes RC still relied on.
+
+- A version 1 system archive is refused by the Registry (422): version 1
+  came only from development builds, and the Registry no longer turns a
+  key's namespaces list into read grants. SystemArchive.version is 2 and
+  the report's scope_read_grants is gone. The System tab now refuses a
+  version 1 file up front, saying to restore it on the build that made it
+  and take a new backup there, and drops the read-grants note.
+- A namespace's status no longer has the retired 'deleted' marker: it is
+  active, archived or locked, locked while a deletion is under way. The
+  namespace pickers that left out 'deleted' (registered views, the views
+  panel, identity maintenance) now leave out 'locked'.
+- A validation summary gains checks_disabled (checks the request switched
+  off, a list) and duplicate_document_ids. The summary grid keeps to the
+  counts, adds "Document ids in several namespaces", and notes the
+  switched-off checks.
+
+The refresh also brings the scaffold's newer pre-commit secret scan,
+ignores .mcp.json.refresh, and CLAUDE.md takes the updated claim rule
+and the new rule to rebase before testing and again before pushing.
+
+Tests: tsc clean; unit 424/424; full E2E 93/93 on wip.localhost against the new libraries
