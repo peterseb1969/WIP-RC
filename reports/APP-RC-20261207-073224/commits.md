@@ -72,3 +72,22 @@ NL_QUERY_MODEL and NL_QUERY_EFFORT keep working.
 
 Tests: unit 444/444 (12 new) + server/lib 26/26; tsc clean; E2E smoke + api-keys 20/20 on wip.localhost; live on default: the same tool question answered through claude-sonnet-5-5 and through oMLX Qwen4 after a probed switch
 Discovered: the preset's Anthropic adapter on claude-sonnet-5-5 returned no thinking blocks and no error on a live tool turn, so its dropped thinking blocks did not bite there; its 4096-token cap still can on long answers
+
+## 9225dd1 — fix: a model that cannot be reached is reported with its cause; NODE_EXTRA_CA_CERTS documented
+**Time:** 2026-12-07 09:12
+**Author:** Peter S <189785956+peterseb1969@users.noreply.github.com>
+**Files:** 7 changed, +76/-6
+**Tests:** not recorded
+**Why:** Switching NL Query to an HTTPS model endpoint with a private certificate
+(an internal oMLX gateway) failed on dev-test with only "Connection
+error.": the SDK's summary of a TLS failure, UNABLE_TO_VERIFY_LEAF_SIGNATURE,
+because RC's Node did not trust the endpoint's CA. RC now runs the probe
+itself (the preset's request, unchanged) and describes a failed probe or
+question by the error's cause chain, naming an untrusted certificate and
+pointing at NODE_EXTRA_CA_CERTS. The copied server/lib modules stay as
+the preset ships them. README, .env.example and ARCHITECTURE document
+NODE_EXTRA_CA_CERTS, which a deployment supplies from the install's
+operator secret extra-ca.
+
+Tests: unit 446/446 (2 new) + server/lib 26/26; tsc clean
+Discovered: RC's manifest lacked NODE_EXTRA_CA_CERTS, which the KB declares; with it added on dev-test the local model is reported working
