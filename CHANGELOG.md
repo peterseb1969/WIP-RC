@@ -5,6 +5,7 @@
 - Fixed: when a store didn't answer the integrity check, the page showed "No integrity issues found" in green under a red "Partial" banner, and that store's counts as zeros. Now only a run the platform calls `healthy` reads as clean. A store that didn't answer shows "not checked" on its counts, and the banner says which store was missed.
 - Changed: the banner lists every way a run covered less than a full check: a store that didn't answer, one that couldn't run every check, a scan cut short by its limit, and checks switched off. A run where no store answered reads "Not checked". A partial or incomplete run that found nothing is amber, not red, and a partial run that found errors stays red.
 - Changed: the page reads the check's result through `@wip/client`'s `IntegrityCheckResult` type, and each issue shows the reference it names.
+- Added: a guarded end-to-end spec that applies system restores (upsert and mirror) and activates an orphaned grant. It runs only when `E2E_ALLOW_AUTH_RESTORE` names the install under test, and passed on `tc02`. Both flows were untested live until now.
 
 ## 2026-12-05 — Current client libraries; version 1 system backups refused
 

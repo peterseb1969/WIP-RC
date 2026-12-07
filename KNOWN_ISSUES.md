@@ -17,18 +17,6 @@ RC-specific points to settle first:
 - RC's override is in memory, while the preset persists a settings file;
 - RC's tools in `server/nl/tools.ts` must map to the preset's `ToolSpec`.
 
-### System restore: Apply has never run against a live Registry
-**Status:** to do (untested live)
-**Severity:** low
-**Description:** The System tab's restore (Backup & Restore → System) is checked live only as a dry run. The E2E suite stops at the report and the disabled mirror Apply, on purpose: an applied restore changes the install's keys, grants, reservations and attachments. Unit tests cover building the Apply request (plan pinned to the dry run, typed confirmation for mirror) but not a real Apply.
-**Context:** Needs a throwaway stack. Apply an upsert, then a mirror, from a system backup of that same stack, and check the report against the Registry afterwards. With several installs on this host (`tc01`, `tc02`, `qwen`), one of those may serve if its owner agrees.
-
-### Orphaned grants: Activate has never run on a real orphan
-**Status:** to do (untested live)
-**Severity:** low
-**Description:** API Keys → Orphaned grants lists grants a restore wrote for namespaces the stack doesn't have, with Activate on each one whose namespace now exists. The E2E checks only the listing, because no install has had an orphaned grant to activate.
-**Context:** One way to make an orphan: a system backup with a grant on a namespace, restored on a stack without that namespace. Then create the namespace as a platform admin and use Activate. Pairs with the system restore item above, on the same throwaway stack.
-
 ### Parity: adopt `GET /api/reporting-sync/parity/status` when the platform ships it
 **Status:** backlog
 **Severity:** low
