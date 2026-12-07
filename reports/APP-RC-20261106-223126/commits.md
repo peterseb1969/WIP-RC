@@ -271,3 +271,10 @@ Tests: tsc clean; unit 424/424; full E2E 93/93 on wip.localhost against the new 
 **Files:** 2 changed, +44/-0
 **Tests:** not recorded
 **Why:** Tests: not run (docs only)
+
+## 1c64ebf — docs: list the system restore Apply and orphaned-grant Activate as untested live
+**Time:** 2026-12-07 07:29
+**Author:** Peter S <189785956+peterseb1969@users.noreply.github.com>
+**Files:** 1 changed, +12/-0
+**Tests:** not recorded
+**Why:** Tests: not run (docs only)
