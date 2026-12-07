@@ -5,11 +5,12 @@ import session from 'express-session'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { appConfigHandler, wipProxy } from '@wip/proxy'
-import { startAuth, authStatus, requireAuth, handleCallback, handleLogout } from './auth.js'
+import { startAuth, authStatus, requireAuth, requireAdmin, handleCallback, handleLogout } from './auth.js'
 import { guardMaintenance } from './maintenance-gate.js'
 import mongoRouter from './infra/mongo.js'
 import natsRouter from './infra/nats.js'
 import nlRouter from './nl/query.js'
+import llmConfigRouter from './nl/config.routes.js'
 import { resolveWipApiKey } from './wip-key.js'
 
 const PORT = parseInt(process.env.PORT || '3011')
@@ -297,6 +298,7 @@ router.use('/api/infra/nats', natsRouter)
 
 // NL Query — Claude API with WIP tool calls
 router.use('/api/nl', nlRouter)
+router.use('/api/config', requireAdmin(), llmConfigRouter)
 
 // User info — reads identity from gateway headers (X-WIP-User) first,
 // falls back to OIDC session, then anonymous.

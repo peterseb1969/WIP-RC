@@ -19,7 +19,7 @@ import type { APIKeyInfo, APIKeyRevokeResult, CreateAPIKeyRequest, CreateAPIKeyR
 import StatusBadge from '@/components/common/StatusBadge'
 import LoadingState from '@/components/common/LoadingState'
 import ErrorState from '@/components/common/ErrorState'
-import AnthropicKeyCard from '@/components/settings/AnthropicKeyCard'
+import LlmSettingsCard from '@/components/settings/LlmSettingsCard'
 import { KeyEffectivePermissions } from '@/components/grants/GrantsPanel'
 import { cn } from '@/lib/cn'
 import RefreshButton, { RefreshingValue } from '@/components/common/RefreshButton'
@@ -787,11 +787,11 @@ export default function APIKeysPage() {
 
       <OrphanedGrantsPanel />
 
-      {/* LLM key — distinct from WIP access keys above. Anthropic key for the
-          askBar / NL-query feature, settable at runtime (in-memory override). */}
+      {/* The model NL Query answers with: not a WIP access key. Provider,
+          endpoint, model and key, settable at runtime by an admin. */}
       <div className="pt-2 border-t border-gray-100">
         <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">LLM</h2>
-        <AnthropicKeyCard />
+        <LlmSettingsCard />
       </div>
     </div>
   )

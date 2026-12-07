@@ -31,8 +31,10 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./tests/setup.ts'],
-    // Playwright end-to-end specs run separately (npm run test:e2e).
-    exclude: ['**/node_modules/**', 'tests/e2e/**'],
+    // Playwright end-to-end specs run separately (npm run test:e2e). The
+    // modules copied from the query preset (server/lib) keep their own
+    // node:test suites, which npm run test:server-lib runs.
+    exclude: ['**/node_modules/**', 'tests/e2e/**', 'server/lib/**'],
     css: true,
   },
 })

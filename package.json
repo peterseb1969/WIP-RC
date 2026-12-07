@@ -9,7 +9,8 @@
     "dev:server": "NODE_TLS_REJECT_UNAUTHORIZED=0 tsx watch server/index.ts",
     "build": "vite build",
     "start": "NODE_TLS_REJECT_UNAUTHORIZED=0 tsx server/index.ts",
-    "test": "vitest run",
+    "test": "vitest run && npm run test:server-lib",
+    "test:server-lib": "node --test server/lib/*.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test"
   },
@@ -37,6 +38,7 @@
     "lucide-react": "^1.7.0",
     "mongodb": "^7.1.1",
     "nats": "^2.29.3",
+    "openai": "^7.71.0",
     "openid-client": "^6.3.3",
     "papaparse": "^5.5.3",
     "react": "^19.1.0",

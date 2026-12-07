@@ -1,6 +1,6 @@
 # RC-Console
 
-A React + TypeScript admin console for WIP (World In a Pie). It replaces WIP's Vue 3 console. It manages every WIP entity type across all namespaces, inspects the infrastructure directly (PostgreSQL reporting, MongoDB, NATS), runs referential-integrity checks, covers backup/restore end to end, and offers a natural-language query interface powered by Claude.
+A React + TypeScript admin console for WIP (World In a Pie). It replaces WIP's Vue 3 console. It manages every WIP entity type across all namespaces, inspects the infrastructure directly (PostgreSQL reporting, MongoDB, NATS), runs referential-integrity checks, covers backup/restore end to end, and offers a natural-language query interface powered by Claude or any OpenAI-compatible model with tool calls.
 
 ## What the user sees
 
@@ -26,7 +26,7 @@ The sidebar is flat, grouped into Overview / Data / Infrastructure / Health / Ad
 - **Integrity** — on-demand cross-service referential integrity checks.
 - **Audit Explorer** — full-text entity search with reverse-reference inspection.
 - **Activity** — activity feed and audit log.
-- **API Keys** — runtime key management: create (plaintext shown once), revoke, edit. Each key shows its tier and effective per-namespace permissions. Also holds the **Anthropic key card**, which sets an in-memory override for the NL Query key.
+- **API Keys** — runtime key management: create (plaintext shown once), revoke, edit. Each key shows its tier and effective per-namespace permissions. Also holds the **NL Query model card**: an admin chooses Anthropic or an OpenAI-compatible endpoint (a local model, for example), with its model and key. The choice is tried with one request before it applies and is kept across restarts when the deployment has a settings volume.
 - **Backup & Restore** — three tabs:
   - **Backup**: single namespace, several namespaces fanned out as separate jobs, or one combined archive.
   - **Restore**: upload, manifest pre-read, preview, then restore (original IDs), fresh (new IDs, with a namespace map) or merge.
@@ -34,7 +34,7 @@ The sidebar is flat, grouped into Overview / Data / Infrastructure / Health / Ad
 
   Jobs are tracked asynchronously, and large archives download through a streaming route.
 - **Identity Maintenance** — recompute stored identity hashes for one namespace (the document-store rehash pass). It always starts as a preview, then Apply, behind a confirmation, rewrites the hashes. The result shows documents rewritten apart from the Registry re-key outcome, collisions as report-only, and the platform's reporting note. Admin only (`WIP_ADMIN_GROUPS`, default `wip-admins`), enforced by RC's server.
-- **NL Query** — chat interface. Claude answers questions using read-only WIP tools (see ARCHITECTURE.md → NL query).
+- **NL Query** — chat interface. The configured model answers questions using read-only WIP tools (see ARCHITECTURE.md → NL query).
 
 ## How to run
 
@@ -102,9 +102,14 @@ Server-side (`process.env`, loaded from `.env` by `dotenv`):
 | `NATS_PASSWORD_FILE` / `NATS_PASSWORD` | With `NATS_USER` | The user's password: the file (re-read on every connect) wins, the literal value is the fallback | `~/.wip-deploy/wip-local/secrets/nats-password-react-console` |
 | `NATS_CREDS_FILE` | No | JWT + nkey creds file; replaces user/password when set | — |
 | `NATS_INBOX_PREFIX` | No | Reply-inbox prefix (default `_INBOX_<NATS_USER>`, matching the per-user grant) | — |
-| `ANTHROPIC_API_KEY` | No | Claude key for NL Query. An admin can set an in-memory override on the API Keys page; it wins until cleared or the server restarts. | `sk-ant-...` |
+| `ANTHROPIC_API_KEY` | No | Claude key for NL Query. A key set on the API Keys page wins over it. | `sk-ant-...` |
+| `ANTHROPIC_API_KEY_FILE` | No | File holding the Claude key, read before `ANTHROPIC_API_KEY`; the API Keys page writes a new key here | `/data/anthropic-key` |
 | `NL_QUERY_MODEL` | No | Claude model for NL Query (default `claude-sonnet-5-5`) | — |
-| `NL_QUERY_EFFORT` | No | Thinking depth for NL Query: `low` (default), `medium`, `high`, `xhigh`, `max` | `medium` |
+| `NL_QUERY_EFFORT` | No | Thinking depth for NL Query on Anthropic: `low` (default), `medium`, `high`, `xhigh`, `max` | `medium` |
+| `LLM_PROVIDER` | No | `anthropic` (default) or `openai-compatible` | `openai-compatible` |
+| `LLM_BASE_URL` / `LLM_MODEL` | For openai-compatible | The endpoint and the model name it serves | `http://localhost:8092/v1` |
+| `LLM_API_KEY` / `LLM_API_KEY_FILE` | No | Key for the OpenAI-compatible endpoint (a local one usually needs none) | — |
+| `LLM_SETTINGS_FILE` | No | Writable file where the API Keys page keeps provider, endpoint and model across restarts | `/data/llm-settings.json` |
 | `PORT` | No | Express port (default 3011) | `3011` |
 | `NODE_ENV` | No | `production` serves `dist/` with an SPA fallback and secure cookies | `production` |
 | `SESSION_SECRET` | No | Express session secret (OIDC mode) | random string |
@@ -112,7 +117,7 @@ Server-side (`process.env`, loaded from `.env` by `dotenv`):
 | `OIDC_INTERNAL_ISSUER` | No | Issuer URL for server-to-server discovery (defaults to `OIDC_ISSUER`) | `http://wip-dex:5556/dex` |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | No | OIDC client (defaults `wip-apps` / `wip-apps-secret`) | — |
 | `ALLOWED_GROUPS` | No | Comma-separated groups allowed into the app. Applied to the OIDC session and, behind the WIP gateway, to its `X-WIP-Groups` header. When set, a request without identity gets 401 (only health and auth paths stay public). Empty = any authenticated user, and dev mode without auth. | `wip-admins` |
-| `WIP_ADMIN_GROUPS` | No | Groups treated as admins for admin-only server routes (e.g. setting the Anthropic key). Default `wip-admins`. | `wip-admins` |
+| `WIP_ADMIN_GROUPS` | No | Groups treated as admins for admin-only server routes (e.g. choosing the NL Query model). Default `wip-admins`. | `wip-admins` |
 
 Key resolution lives in one place: `server/wip-key.ts` serves the direct callers (infra health, file and backup streaming, NL tools). `@wip/proxy` uses the same precedence for `/wip`: `apiKeyFile`, then the inline key.
 
@@ -144,7 +149,7 @@ Optional platform modules are detected at runtime. If reporting-sync, NATS or Mo
 | Backend | Express 5, @wip/proxy 0.5.1, tsx |
 | Auth | openid-client (standalone OIDC), gateway headers otherwise |
 | Infra connections | mongodb, nats (npm) |
-| NL Query | @anthropic-ai/sdk |
+| NL Query | @anthropic-ai/sdk, openai (OpenAI-compatible endpoints) |
 | CSV parsing | PapaParse |
 | Markdown | react-markdown, remark-gfm |
 | Testing | Vitest, Testing Library (jsdom) |
@@ -154,7 +159,7 @@ The @wip/* libs are pinned to versioned, immutable tarballs (`file:libs/wip-<lib
 ## Tests
 
 ```bash
-npm test            # Run once
+npm test            # Run once: vitest, then the query preset's server/lib suites (npm run test:server-lib)
 npm run test:watch  # Watch mode
 npx tsc --noEmit -p tsconfig.json   # Type-check (also run by CI)
 npm run test:e2e    # End-to-end, against a running WIP install (default: default)
@@ -163,6 +168,7 @@ npm run test:e2e    # End-to-end, against a running WIP install (default: defaul
 **Unit tests:** 189 across 20 files in `tests/unit/`. They cover:
 - UI components;
 - NL query tools: definitions, SQL guard, wire shapes, key handling, data-model scoping, result size;
+- NL query model: RC's Anthropic adapter under the preset's loop (effort, fallback, refusal note, thinking blocks sent back unchanged), settings resolution, the probe before a change applies, and persistence to the declared files;
 - NATS and MongoDB credentials, and the MongoDB query-pad safety checks;
 - gateway access control;
 - the code editor's formatting and completions;

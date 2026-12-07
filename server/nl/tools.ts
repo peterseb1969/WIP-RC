@@ -8,6 +8,7 @@
  * All tools are READ-ONLY. The NL query agent cannot modify data.
  */
 import type Anthropic from '@anthropic-ai/sdk'
+import type { ToolSpec } from '../lib/llm.js'
 import { resolveWipApiKey } from '../wip-key.js'
 
 const WIP_BASE = process.env.WIP_BASE_URL || 'https://localhost:8443'
@@ -226,6 +227,13 @@ export const toolDefinitions: Anthropic.Tool[] = [
  * Execute a tool call against WIP's REST API.
  * Returns the result as a JSON-serializable object.
  */
+/** The same tools in the provider-neutral shape the query preset's loop takes. */
+export const toolSpecs: ToolSpec[] = toolDefinitions.map(t => ({
+  name: t.name,
+  description: t.description ?? '',
+  parameters: t.input_schema as unknown as Record<string, unknown>,
+}))
+
 export async function executeTool(
   name: string,
   input: Record<string, unknown>

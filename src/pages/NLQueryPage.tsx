@@ -27,7 +27,7 @@ const EXAMPLE_QUERIES = [
 
 /**
  * Natural-language query chat over WIP data (useNLQuery), with example prompts.
- * Shows an "unavailable" notice with the server's hint when no Anthropic key is configured.
+ * Shows an "unavailable" notice with the server's hint when no model is configured.
  */
 export default function NLQueryPage() {
   const {
@@ -117,7 +117,7 @@ export default function NLQueryPage() {
           <div>
             <span className="font-medium text-amber-800">NL Query unavailable.</span>
             <span className="text-amber-600 ml-1">
-              {status.hint || 'Set ANTHROPIC_API_KEY in .env to enable.'}
+              {status.hint || 'An admin can choose the model in API Keys → NL Query model.'}
             </span>
           </div>
         </div>

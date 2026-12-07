@@ -1,5 +1,13 @@
 # RC-Console — Changelog
 
+## 2026-12-07 — NL Query answers through Anthropic or an OpenAI-compatible model
+
+- Added: NL Query can answer through any OpenAI-compatible endpoint with tool calls (a local model through oMLX, Ollama, vLLM or LM Studio, or a hosted service), as well as Anthropic. The provider, endpoint and model are set by `LLM_PROVIDER`, `LLM_BASE_URL` and `LLM_MODEL`, or by an admin on the API Keys page.
+- Changed: the API Keys page's Anthropic key card is now the **NL Query model** card: provider, endpoint, model and a write-only key. A change is tried with one request (one completion carrying one tool) and applies only if the model answers.
+- Changed: a choice made on the API Keys page survives a restart when the deployment declares `LLM_SETTINGS_FILE` and the key files on a writable volume. Without them it lasts until the server restarts, as the Anthropic key override did. `ANTHROPIC_API_KEY_FILE` is read before `ANTHROPIC_API_KEY`.
+- Changed: the tool loop and the model settings come from WIP's query preset (`server/lib/`, copied unchanged). Anthropic keeps RC's own adapter, which keeps the thinking effort, room for thinking (16000 tokens), the refusal fallback and the notes for a refused, cut-off or overlong answer, and sends a tool turn's thinking blocks back unchanged.
+- Removed: `POST`/`DELETE /api/nl/anthropic-key`. The admin routes are `GET`/`POST /api/config/llm`.
+
 ## 2026-12-07 — The Integrity page no longer calls a partial check clean
 
 - Fixed: when a store didn't answer the integrity check, the page showed "No integrity issues found" in green under a red "Partial" banner, and that store's counts as zeros. Now only a run the platform calls `healthy` reads as clean. A store that didn't answer shows "not checked" on its counts, and the banner says which store was missed.

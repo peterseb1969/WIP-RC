@@ -20,7 +20,8 @@ Express backend :3011 — every route at the root of RC's origin (https://rc.<ho
     ├── /api/infra/nats/*            → direct NATS JetStream (server/infra/nats.ts)
     ├── /api/file-content/:fileId    → streams file bytes from document-store
     ├── /api/backup-download/:jobId  → streams backup archives, rewrites the filename
-    └── /api/nl/*                    → Claude agent loop with read-only WIP tools
+    └── /api/nl/*                    → NL query agent loop with read-only WIP tools (Anthropic or an OpenAI-compatible model)
+    └── /api/config/llm              → (admin) which model NL Query answers with
 ```
 
 In local dev and deployed alike, everything lives at `/`: there is no base path.
@@ -56,7 +57,7 @@ All routes are children of `AppLayout` in `src/App.tsx`. `BrowserRouter` gets `b
 | `/audit-explorer` | AuditExplorerPage | Full-text entity search + reverse references |
 | `/activity` | ActivityPage | Activity feed + audit log |
 | `/query` | NLQueryPage | Chat-style NL query |
-| `/api-keys` | APIKeysPage | API key CRUD, tiers, effective permissions, Anthropic key override |
+| `/api-keys` | APIKeysPage | API key CRUD, tiers, effective permissions, NL Query model |
 | `/backup` | BackupRestorePage | Backup / Restore / Validate tabs |
 | `/identity-maintenance` | IdentityMaintenancePage | Preview and apply the document-store identity rehash for one namespace |
 
@@ -112,7 +113,7 @@ The edge-type endpoint picker (`EndpointPicker`) lives inside `TemplateBuilderPa
 
 **`src/components/grants/`** — `GrantsPanel` (namespace grants, on NamespacesPage) and `KeyEffectivePermissions` (on APIKeysPage).
 
-**`src/components/settings/`** — `AnthropicKeyCard`: view, set and clear the in-memory Anthropic key override.
+**`src/components/settings/`** — `LlmSettingsCard`: the NL Query model (provider, endpoint, model, write-only key), probed before it applies.
 
 The PostgreSQL page itself (`src/pages/PostgresPage.tsx`) contains `TableBrowser` (entity-first inventory, filters in the URL: `ns`, `find`, `vers`, `empty`, `kind`), `TableDetail` (columns + paginated rows + CSV) and `QueryPad`. `PostgresPage` holds a "pad seed" so other tabs can open the Query Pad pre-filled. The Views tab does this. The seed's id remounts the pad.
 
@@ -193,13 +194,15 @@ Restore uploads go through @wip/proxy, which streams since 0.5.0.
 
 ```
 NLQueryPage → POST /api/nl/query
-  → Claude (model NL_QUERY_MODEL, default claude-sonnet-5-5; effort NL_QUERY_EFFORT, default low) with 8 read-only tools (server/nl/tools.ts)
-  → tool_use → Express runs the tool against WIP REST → tool_result → …
+  → the configured model (server/nl/llm-settings.ts) with 8 read-only tools (server/nl/tools.ts)
+  → runAgentLoop (server/lib/agent-loop.ts): tool call → Express runs the tool against WIP REST → tool result → …
   → stops at a text answer or after 10 tool rounds
   → answer + tool-call log back to the page
 ```
 
-Request shape: thinking is left at the model default (adaptive); `max_tokens` is 16000 so thinking and the answer both fit. The loop is append-only within a question (assistant turns, thinking blocks included, go back unchanged; system prompt and tools never change), which keeps the prompt cache and the API's thinking-block checks intact. History across questions is text only. A response that ends in `refusal`, `max_tokens` or `model_context_window_exceeded` becomes an explanatory answer instead of an empty or silently truncated one (`finalAnswerFrom`). The answer reports the model that actually served it, which differs when a refusal fallback ran. An admin-set key is checked with a Models API lookup of the configured model, which generates no tokens.
+The model is Anthropic (the default: model NL_QUERY_MODEL, default claude-sonnet-5-5; effort NL_QUERY_EFFORT, default low) or any OpenAI-compatible endpoint with tool calls (LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL). `server/lib/` holds three modules copied unchanged from WIP's query preset (`scripts/scaffold-query/server/lib/`, at `60fe6f8a`), with their own `node:test` suites (`npm run test:server-lib`): `llm.ts` (the provider interface and the OpenAI-compatible adapter), `llm-config.ts` (resolution: runtime value → `LLM_SETTINGS_FILE` → environment → default) and `agent-loop.ts`. Keep them byte-identical to the preset so a later copy stays a plain copy.
+
+Anthropic runs through RC's own adapter (`server/nl/anthropic-provider.ts`), not the preset's, because the preset's drops what RC's answers depend on. Request shape: thinking is left at the model default (adaptive) with the set effort; `max_tokens` is 16000 so thinking and the answer both fit (the preset sends 4096). The loop is append-only within a question: the adapter keeps each tool-using turn's content as the API returned it and sends it back unchanged, thinking blocks included, which the API requires within a tool-use turn; the system prompt and tools never change. That keeps the prompt cache and the API's thinking-block checks intact. History across questions is text only. A response that ends in `refusal`, `max_tokens` or `model_context_window_exceeded` becomes an explanatory answer instead of an empty or silently truncated one (`finalAnswerFrom`). The answer reports the model that actually served it, which differs when a refusal fallback ran. An admin-set key is checked with a Models API lookup of the configured model, which generates no tokens.
 
 Tools:
 - `search`
@@ -216,7 +219,7 @@ They talk to WIP's actual wire shapes, which lack test coverage elsewhere, so `t
 - `/documents/query` takes `template_id` (a value resolves within `?namespace=`), `page`/`page_size`, and `filters: [{field: 'data.<name>', operator, value}]`. That's why `query_by_template` requires `namespace`.
 - `list_registered_views` fans out across namespaces when none is given, because `/tables` does not include views.
 
-The Anthropic key resolves from the in-memory override (set via the admin-only `POST /api/nl/anthropic-key`), then `ANTHROPIC_API_KEY` (`server/nl/anthropic-key.ts`). Status endpoints return only configured/source/last-4, never the key.
+An admin chooses the model on the API Keys page (`GET`/`POST /api/config/llm`, behind `requireAdmin()`). A change is probed with one completion carrying one tool before it applies, then written to `LLM_SETTINGS_FILE` (provider, endpoint, model) and the provider's key file (`ANTHROPIC_API_KEY_FILE` or `LLM_API_KEY_FILE`, 0600) when the deployment declares them on a writable volume, so it survives a restart. The key resolves from the runtime value, then the key file, then `ANTHROPIC_API_KEY` / `LLM_API_KEY`. Status endpoints return only configured and the last 4 characters, never the key.
 
 ## State management
 
@@ -236,7 +239,7 @@ The Anthropic key resolves from the in-memory override (set via the admin-only `
 | Table Browser filters | URL params (`ns`, `find`, `vers`, `empty`, `kind`) | Shareable, survives reload |
 | Term detail tab / template version | URL params (`?tab=`, `?v=`) | Deep-linkable |
 | Auth | Gateway headers or Express session; `useAuth` reads `/api/me` | Server owns identity |
-| Anthropic key override | Server process memory | Never persisted; lost on restart by design |
+| NL Query model choice | Server process memory, plus `LLM_SETTINGS_FILE` and the provider's key file when declared | Survives a restart only through those files |
 
 ## Key decisions
 
@@ -295,9 +298,12 @@ server/
 │   ├── mongo-query.ts # Query-pad parsing and safety checks (Extended JSON, JS-operator ban, bounds)
 │   └── nats.ts       # Read-only NATS JetStream routes
 └── nl/
-    ├── query.ts      # /api/nl: agent loop, system prompt, key status/override endpoints
-    ├── tools.ts      # 8 read-only WIP tool definitions + execution
-    └── anthropic-key.ts  # Override → env key resolution, masked status
+    ├── query.ts      # /api/nl: question → runAgentLoop, system prompt, status
+    ├── tools.ts      # 8 read-only WIP tool definitions (+ provider-neutral specs) and execution
+    ├── anthropic-provider.ts # RC's Anthropic adapter (effort, fallback, stop reasons, thinking blocks kept)
+    ├── llm-settings.ts   # Which model: resolution, probe, apply, persistence; masked status
+    └── config.routes.ts  # /api/config/llm (admin)
+└── lib/              # Copied unchanged from WIP's query preset: llm.ts, llm-config.ts, agent-loop.ts + node:test suites
 ```
 
 ## Frontend directory structure

@@ -1,9 +1,9 @@
 /**
  * Tests for finalAnswerFrom — how the NL agent turns a final (non-tool-use)
- * response into the user-facing answer (server/nl/query.ts).
+ * response into the user-facing answer (server/nl/anthropic-provider.ts).
  */
 import { describe, it, expect } from 'vitest'
-import { finalAnswerFrom } from '../../server/nl/query'
+import { finalAnswerFrom } from '../../server/nl/anthropic-provider'
 
 const text = (t: string) => ({ type: 'text', text: t, citations: null }) as never
 const thinking = { type: 'thinking', thinking: '', signature: 'sig' } as never
